@@ -194,20 +194,49 @@ button {
 
 /* ===== week dots ===== */
 .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
-.week .wd { font-size: 12px; color: var(--hint); }
+.week .wd {
+  font-size: 12px;
+  color: var(--hint);
+  border-radius: 6px;
+  padding: 1px 0;
+  margin: 0 2px;
+}
+.week .wd.today { background: var(--accent); color: var(--accent-text); font-weight: 700; }
 .dot {
-  width: 30px;
-  height: 30px;
-  margin: 4px auto 0;
+  width: 32px;
+  height: 32px;
+  margin: 5px auto 0;
   border-radius: 50%;
-  background: var(--soft);
   display: grid;
   place-items: center;
   font-size: 14px;
+  font-weight: 700;
 }
-.dot.plan { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
-.dot.done { background: var(--good); color: #fff; box-shadow: none; }
-.dot.today { outline: 2px solid var(--text); outline-offset: 2px; }
+.dot.done, .lg.done { background: var(--good); color: #fff; }
+.dot.plan, .lg.plan { background: color-mix(in srgb, var(--accent) 18%, transparent); font-size: 15px; }
+.dot.missed, .lg.missed { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
+.dot.rest, .lg.rest { background: transparent; color: var(--hint); opacity: .6; font-weight: 400; }
+
+.week-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--hint);
+}
+.week-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.lg {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+}
+.lg.plan { font-size: 10px; }
 
 /* ===== stats ===== */
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

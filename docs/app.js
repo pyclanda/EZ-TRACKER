@@ -239,13 +239,20 @@ const pct = (v, goal) => Math.max(0, Math.min(100, goal ? (v / goal) * 100 : 0))
 function weekDotsHTML() {
   const ws = weekStart(new Date());
   const tk = todayKey();
-  return `<div class="week">${WD.map((name, i) => {
+  const cells = WD.map((name, i) => {
     const k = keyOf(addDays(ws, i));
     const plan = WORKOUT_DAYS.includes((i + 1) % 7);
-    const done = workoutDone(k);
-    const cls = ['dot', plan ? 'plan' : '', done ? 'done' : '', k === tk ? 'today' : ''].join(' ');
-    return `<div><div class="wd">${name}</div><div class="${cls}">${done ? '✓' : ''}</div></div>`;
-  }).join('')}</div>`;
+    let state, icon, title;
+    if (workoutDone(k)) { state = 'done'; icon = '✓'; title = 'тренировка сделана'; }
+    else if (k < profile.startDate) { state = 'rest'; icon = '·'; title = 'до старта'; }
+    else if (plan && k < tk) { state = 'missed'; icon = '✕'; title = 'тренировка пропущена'; }
+    else if (plan) { state = 'plan'; icon = '💪'; title = 'день тренировки'; }
+    else { state = 'rest'; icon = '—'; title = 'отдых'; }
+    const isToday = k === tk;
+    return `<div title="${name}: ${title}"><div class="wd ${isToday ? 'today' : ''}">${isToday ? 'сег.' : name}</div><div class="dot ${state}">${icon}</div></div>`;
+  }).join('');
+  return `<div class="week">${cells}</div>
+    <div class="week-legend"><span><b class="lg done">✓</b>сделано</span><span><b class="lg plan">💪</b>по плану</span><span><b class="lg missed">✕</b>пропуск</span><span><b class="lg rest">—</b>отдых</span></div>`;
 }
 
 /* ---------- Вкладка «Сегодня» ---------- */
