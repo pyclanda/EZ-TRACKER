@@ -14,6 +14,7 @@
 
 import getpass
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -24,6 +25,25 @@ API = "https://api.telegram.org/bot{token}/{method}"
 
 class TgError(Exception):
     pass
+
+
+# токен Telegram: id бота, двоеточие и ровно 35 символов секрета
+TOKEN_RE = re.compile(r"\d{5,12}:[A-Za-z0-9_-]{35}")
+
+
+def read_token() -> str | None:
+    """Просит токен. Переживает двойную вставку и мусорные символы."""
+    for _ in range(3):
+        raw = getpass.getpass(
+            "Вставь токен бота от @BotFather ОДИН раз (Ctrl+V или правая кнопка мыши) и нажми Enter.\n"
+            "Символы при вводе не видны — так и задумано: "
+        )
+        # берём первый кусок, похожий на токен; повторная вставка и служебные символы отбрасываются
+        m = TOKEN_RE.search(raw)
+        if m:
+            return m.group(0)
+        print("Это не похоже на токен (он выглядит как 123456789:AAH...). Попробуй ещё раз.\n")
+    return None
 
 
 def call(token: str, method: str, payload: dict | None = None) -> dict:
@@ -42,6 +62,8 @@ def call(token: str, method: str, payload: dict | None = None) -> dict:
             raise TgError(f"HTTP {e.code}") from None
     except urllib.error.URLError as e:
         raise TgError(f"нет связи с Telegram: {e.reason}") from None
+    except Exception as e:  # текст таких ошибок может содержать токен — не печатаем его
+        raise TgError(f"не удалось отправить запрос ({type(e).__name__})") from None
     if not data.get("ok"):
         raise TgError(data.get("description", "неизвестная ошибка"))
     return data["result"]
@@ -60,9 +82,9 @@ def find_chat(token: str) -> dict | None:
 def main() -> int:
     print("=== Настройка бота для трекера похудения ===\n")
 
-    token = getpass.getpass("Вставь токен бота от @BotFather (символы не будут видны) и нажми Enter: ").strip()
+    token = read_token()
     if not token:
-        print("Токен пустой.")
+        print("Не получилось прочитать токен. Запусти скрипт ещё раз.")
         return 1
     try:
         me = call(token, "getMe")
