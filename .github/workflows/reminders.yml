@@ -1,0 +1,49 @@
+name: Напоминания
+
+# Время в cron — по UTC. Москва = UTC+3.
+# GitHub может запускать задачи с опозданием на несколько минут, это нормально.
+# Если меняешь время — поменяй строки и в bot/reminders.py (SCHEDULE_TO_KIND).
+on:
+  schedule:
+    - cron: '33 5 * * *'      # 08:33 МСК — взвеситься
+    - cron: '7 9 * * *'       # 12:07 МСК — вода
+    - cron: '7 13 * * *'      # 16:07 МСК — вода
+    - cron: '7 16 * * 1,3,5'  # 19:07 МСК, пн/ср/пт — тренировка
+    - cron: '37 18 * * *'     # 21:37 МСК — шаги и итоги дня
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: 'Какое напоминание отправить'
+        type: choice
+        options: [weight, water, workout, steps]
+        default: weight
+
+permissions:
+  contents: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Отправить напоминание
+        run: python3 bot/reminders.py
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+          SCHEDULE: ${{ github.event.schedule }}
+          KIND: ${{ github.event.inputs.kind }}
+
+      # GitHub выключает расписание, если в репозитории 60 дней ничего не происходит.
+      # Раз в месяц делаем пустой коммит, чтобы напоминания не заснули.
+      - name: Не дать расписанию уснуть
+        if: github.event.schedule == '33 5 * * *'
+        run: |
+          if [ "$(date -u +%d)" = "01" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Ежемесячная отметка активности"
+            git push
+          fi

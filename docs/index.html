@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Трекер похудения</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <main>
+      <section id="tab-today" class="tab active"><div class="loading">Загружаю…</div></section>
+      <section id="tab-progress" class="tab"></section>
+      <section id="tab-workout" class="tab"></section>
+      <section id="tab-more" class="tab"></section>
+    </main>
+
+    <nav class="tabbar">
+      <button data-tab="today" class="active"><span class="ic">🏠</span><span>Сегодня</span></button>
+      <button data-tab="progress"><span class="ic">📉</span><span>Прогресс</span></button>
+      <button data-tab="workout"><span class="ic">💪</span><span>Тренировка</span></button>
+      <button data-tab="more"><span class="ic">⚙️</span><span>Ещё</span></button>
+    </nav>
+  </div>
+
+  <div id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>
