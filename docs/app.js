@@ -60,6 +60,7 @@ const Store = {
       return out;
     } catch (e) {
       console.warn('CloudStorage недоступно, работаю локально', e);
+      this.loadFailed = true;
       return local;
     }
   },
@@ -107,7 +108,7 @@ const REST_SECONDS = 60;
 
 const TIPS = [
   'Сок разбавляй водой пополам, а лучше замени на воду с лимоном. Литр сока — это около 450 ккал.',
-  'Приготовил — сначала разложи свою порцию, остальное сразу убери в контейнер на завтра.',
+  'Еда готова — сначала разложи свою порцию, остальное сразу убери в контейнер на завтра.',
   'Масло отмеряй ложкой: одна столовая ложка — около 120 ккал.',
   'Половину тарелки — овощами, четверть — белок, четверть — гарнир.',
   'Ешь медленно, 15–20 минут. Сытость приходит с опозданием.',
@@ -151,9 +152,9 @@ const TIPS = [
   'Не ходи в магазин голодным: в корзину сами прыгают чипсы и печенье.',
   'Перекус, если нужен: яблоко, творог, кефир, огурец, горсть ягод — а не булка.',
   'Орехи полезны, но калорийны: горсть ≈ 200 ккал. Отсыпай, а не ешь из пакета.',
-  'Ешь за столом, а не у компа или телефона. Отвлёкся — съел больше и не заметил.',
+  'Ешь за столом, а не у компа или телефона. Отвлечёшься — съешь больше и не заметишь.',
   'Маленькая тарелка — визуально полная порция. Мозг ведётся.',
-  'Наелся — остановись, даже если на тарелке осталось. Доешь завтра.',
+  'Чувствуешь сытость — остановись, даже если на тарелке осталось. Доешь завтра.',
   'Хочется сладкого после еды? Подожди 15 минут — желание часто проходит само.',
   'Сладкое не запрещено. Просто сделай его маленьким и запланированным, а не «вся пачка вечером».',
   'Хлеб не враг. Враг — пять кусков к каждому блюду.',
@@ -179,13 +180,13 @@ const TIPS = [
   'Включи плейлист на 20 минут и делай тренировку, пока он играет.',
   'Мышцы болят на следующий день после тренировки — это нормально. Сустав болит — повод остановиться.',
   'Чем больше мышц, тем больше калорий ты тратишь даже в покое. Силовые — не только для красоты.',
-  'Шаги — самый недооценённый способ худеть: 10 000 шагов ≈ 300–400 ккал при твоём весе.',
+  'Шаги — самый недооценённый способ худеть: 10 000 шагов — это примерно 300–500 ккал, в зависимости от веса.',
 
   // сон и голова
   'Спать 7–8 часов — реально часть плана. Недосып повышает голод и тягу к сладкому.',
   'Телефон за час до сна — меньше ночных перекусов и лучше сон.',
   'Ешь от скуки? Найди замену: прогулка, душ, игра, позвонить другу.',
-  'Стресс заедается легко. Заметил это — уже половина победы.',
+  'Стресс заедается легко. Заметить это — уже половина победы.',
   'Записывай вес даже в «плохие» дни. Пропуски — способ спрятаться от реальности.',
   'Сравнивай себя с собой месяц назад, а не с моделями в интернете.',
   'Сделай фото в полный рост сейчас. Через пару месяцев сравнишь — весы не покажут того, что покажет фото.',
@@ -195,7 +196,10 @@ const TIPS = [
   'Праздник или гости — не повод срываться на неделю. Один вечер, и снова в режим.',
 ];
 
+// Значения по умолчанию нужны только для старых профилей без какого-то поля.
+// Новый человек заполняет свои данные на экране первого запуска.
 const DEFAULT_PROFILE = {
+  sex: 'm',
   age: 19,
   height: 179,
   startWeight: 98,
@@ -212,6 +216,8 @@ let currentTab = 'today';
 let chartRange = 30;
 let restLeft = 0;
 let restTimer = null;
+let needsSetup = false; // новый человек — показываем экран первого запуска
+let setupSex = null;
 
 function day(k) {
   if (!days[k]) days[k] = { w: null, water: 0, steps: null, wo: [] };
@@ -267,14 +273,31 @@ function weekWorkouts() {
 
 function nutrition() {
   const w = currentAvg() || lastWeight();
-  const bmr = 10 * w + 6.25 * profile.height - 5 * profile.age + 5;
+  const male = profile.sex !== 'f';
+  // формула Миффлина — Сан Жеора, малоподвижный образ жизни
+  const bmr = 10 * w + 6.25 * profile.height - 5 * profile.age + (male ? 5 : -161);
   const tdee = bmr * 1.2;
+  const floor = male ? 1500 : 1200; // ниже — уже вредно
   return {
     tdee: Math.round(tdee / 50) * 50,
-    target: Math.round((tdee - 450) / 50) * 50,
-    protein: Math.round((profile.goalWeight * 1.7) / 5) * 5,
+    target: Math.max(floor, Math.round((tdee - 450) / 50) * 50),
+    floor,
+    protein: Math.round((profile.goalWeight * (male ? 1.7 : 1.5)) / 5) * 5,
   };
 }
+
+function healthyRange(heightCm) {
+  const m = heightCm / 100;
+  return { lo: Math.round(18.5 * m * m), hi: Math.round(24.9 * m * m) };
+}
+
+function suggestGoal(weight, heightCm) {
+  const { hi } = healthyRange(heightCm);
+  if (weight <= hi) return Math.round(weight * 10) / 10; // уже в норме — держать вес
+  return Math.round(Math.max(hi, weight * 0.9)); // первая цель: −10% или верх нормы
+}
+
+const escapeHTML = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function forecast() {
   const all = weightEntries();
@@ -595,7 +618,7 @@ function renderWorkout() {
           <div class="ex-hint">${ex.hint}</div>
         </div>`).join('')}
       <div class="bar"><i class="good" style="width:${pct(done, TOTAL_SETS)}%"></i></div>
-      ${done >= TOTAL_SETS ? '<div class="big-done" style="margin-top:10px">✅ Тренировка засчитана. Красава!</div>' : ''}
+      ${done >= TOTAL_SETS ? '<div class="big-done" style="margin-top:10px">✅ Тренировка засчитана. Отлично!</div>' : ''}
     </div>
 
     <div class="card">
@@ -608,7 +631,7 @@ function renderWorkout() {
     <div class="card">
       <div class="card-h"><span>🦵 Чтобы не убить колени</span></div>
       <ul class="tips">
-        <li>Без прыжков, пока вес выше 90 кг. Шаги и приседания на стул — твои лучшие друзья.</li>
+        <li>Пока лишнего веса много — без прыжков. Шаги и приседания на стул — твои лучшие друзья.</li>
         <li>Болит сустав (не мышца) — останавливайся. Мышцы на следующий день болеть могут, это нормально.</li>
         <li>Стало легко — добавь 4-й круг или по 2–3 повтора.</li>
       </ul>
@@ -637,11 +660,16 @@ function renderMore() {
       <div class="kcal">${fmtInt(n.target)} ккал</div>
       <div class="hint small">в день, чтобы худеть примерно на 0,5–0,8 кг в неделю. Без похудения ты тратишь около ${fmtInt(n.tdee)} ккал.</div>
       <div style="margin-top:10px">Белок: <b>~${n.protein} г</b> в день</div>
-      <div class="hint small" style="margin-top:6px">Ниже 1700 ккал опускаться не надо: будет срыв и уйдут мышцы.</div>
+      <div class="hint small" style="margin-top:6px">Ниже ${fmtInt(n.floor)} ккал опускаться не надо: будет срыв и уйдут мышцы.</div>
     </div>
 
     <div class="card">
       <div class="card-h"><span>👤 Профиль и цели</span></div>
+      <div class="field"><label for="f-sex">Пол</label>
+        <select id="f-sex" data-field="sex">
+          <option value="m" ${profile.sex !== 'f' ? 'selected' : ''}>Мужской</option>
+          <option value="f" ${profile.sex === 'f' ? 'selected' : ''}>Женский</option>
+        </select></div>
       ${field('age', 'Возраст')}
       ${field('height', 'Рост, см')}
       ${field('startWeight', 'Стартовый вес, кг', true)}
@@ -679,8 +707,107 @@ function renderMore() {
   `;
 }
 
+/* ---------- Экран первого запуска ---------- */
+function renderSetup() {
+  const user = inTelegram && tg.initDataUnsafe && tg.initDataUnsafe.user;
+  const name = user && user.first_name ? ', ' + escapeHTML(user.first_name) : '';
+  const num = (id, label, mode, placeholder) => `
+    <div class="field"><label for="${id}">${label}</label>
+      <input id="${id}" inputmode="${mode}" autocomplete="off" placeholder="${placeholder}"></div>`;
+
+  $('#tab-today').innerHTML = `
+    <div class="head">
+      <h1>Привет${name}! 👋</h1>
+      <div class="muted">Давай настроим трекер под тебя — это полминуты. Всё можно поменять потом во вкладке «Ещё».</div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span>Пол</span><span class="hint">для расчёта калорий</span></div>
+      <div class="seg">
+        <button class="chip ${setupSex === 'm' ? 'on' : ''}" data-action="setup-sex" data-v="m">Мужской</button>
+        <button class="chip ${setupSex === 'f' ? 'on' : ''}" data-action="setup-sex" data-v="f">Женский</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span>О тебе</span></div>
+      ${num('s-age', 'Возраст', 'numeric', 'лет')}
+      ${num('s-height', 'Рост, см', 'numeric', 'см')}
+      ${num('s-weight', 'Вес сейчас, кг', 'decimal', 'кг')}
+      ${num('s-goal', 'Цель, кг', 'decimal', 'кг')}
+      <div id="goal-hint" class="hint small" style="margin-top:6px">Взвесься утром натощак — так точнее всего.</div>
+    </div>
+
+    <button class="btn" data-action="setup-save">Готово, поехали 🚀</button>
+  `;
+}
+
+function updateGoalHint() {
+  const h = parseNum(($('#s-height') || {}).value);
+  const w = parseNum(($('#s-weight') || {}).value);
+  const hint = $('#goal-hint');
+  const goal = $('#s-goal');
+  if (!hint || !(h >= 120 && h <= 230)) return;
+  const r = healthyRange(h);
+  let text = `Здоровый вес при росте ${Math.round(h)} см: ${r.lo}–${r.hi} кг.`;
+  if (w >= 30 && w <= 300) {
+    const s = suggestGoal(w, h);
+    text += w > r.hi ? ` Для начала хорошая цель — ${fmt1(s).replace(',0', '')} кг.` : ' Ты в норме — можно просто держать вес.';
+    if (goal && !goal.dataset.touched) goal.value = fmt1(s).replace(',0', '');
+  }
+  hint.textContent = text;
+}
+
+function saveSetup() {
+  const age = parseNum($('#s-age').value);
+  const height = parseNum($('#s-height').value);
+  const weight = parseNum($('#s-weight').value);
+  const goal = parseNum($('#s-goal').value);
+  const fail = (msg) => { haptic('error'); toast(msg); };
+  if (!setupSex) return fail('Выбери пол — он нужен для расчёта калорий');
+  if (!(age >= 12 && age <= 100)) return fail('Проверь возраст');
+  if (!(height >= 120 && height <= 230)) return fail('Проверь рост, в сантиметрах');
+  if (!(weight >= 30 && weight <= 300)) return fail('Проверь вес, например 64,5');
+  if (!(goal >= 30 && goal <= 300)) return fail('Проверь цель');
+
+  const water = Math.min(3000, Math.max(1500, Math.round((weight * 30) / 250) * 250));
+  profile = {
+    ...DEFAULT_PROFILE,
+    sex: setupSex,
+    age: Math.round(age),
+    height: Math.round(height),
+    startWeight: Math.round(weight * 10) / 10,
+    goalWeight: Math.round(goal * 10) / 10,
+    waterGoal: water,
+    stepsGoal: 10000,
+    startDate: todayKey(),
+  };
+  saveProfile();
+  const k = todayKey();
+  day(k).w = profile.startWeight;
+  saveDay(k);
+
+  needsSetup = false;
+  document.body.classList.remove('setup');
+  haptic('success');
+  toast('Готово! Первое взвешивание уже записано ✓');
+  switchTab('today');
+}
+
+function renderLoadError() {
+  document.body.classList.add('setup');
+  $('#tab-today').innerHTML = `
+    <div class="card center" style="margin-top:30vh">
+      <div style="font-size:40px">😕</div>
+      <div style="margin:8px 0 4px;font-weight:600">Не получилось загрузить данные</div>
+      <div class="hint small">Проверь интернет и попробуй ещё раз.</div>
+      <button class="btn" onclick="location.reload()">Попробовать снова</button>
+    </div>`;
+}
+
 /* ---------- Рендер ---------- */
 function render() {
+  if (needsSetup) { renderSetup(); return; }
   if (currentTab === 'today') renderToday();
   else if (currentTab === 'progress') renderProgress();
   else if (currentTab === 'workout') renderWorkout();
@@ -704,7 +831,7 @@ function saveWeight() {
   saveDay(k);
   haptic('success');
   const prev = weightEntries().filter((e) => e.k < k).pop();
-  if (prev && v < prev.w) toast(`Записал. Минус ${fmt1(prev.w - v)} кг 🔥`);
+  if (prev && v < prev.w) toast(`Записано. Минус ${fmt1(prev.w - v)} кг 🔥`);
   else toast('Вес записан ✓');
   render();
 }
@@ -763,6 +890,7 @@ function saveProfileForm() {
   for (const inp of document.querySelectorAll('[data-field]')) {
     const key = inp.dataset.field;
     if (key === 'startDate') { if (/^\d{4}-\d{2}-\d{2}$/.test(inp.value)) next.startDate = inp.value; continue; }
+    if (key === 'sex') { next.sex = inp.value === 'f' ? 'f' : 'm'; continue; }
     const v = parseNum(inp.value);
     if (!isFinite(v) || v <= 0) { haptic('error'); toast('Проверь поле: ' + inp.closest('.field').querySelector('label').textContent); return; }
     next[key] = ['startWeight', 'goalWeight'].includes(key) ? Math.round(v * 10) / 10 : Math.round(v);
@@ -814,10 +942,13 @@ async function resetAll() {
   if (!(await confirmBox('Стереть все записи и настройки? Это нельзя отменить.'))) return;
   for (const k of Object.keys(days)) Store.remove('d_' + k);
   days = {};
+  Store.remove('profile');
   profile = { ...DEFAULT_PROFILE, startDate: todayKey() };
-  saveProfile();
-  toast('Всё стёрто');
-  render();
+  needsSetup = true;
+  setupSex = null;
+  document.body.classList.add('setup');
+  toast('Всё стёрто — давай настроим заново');
+  switchTab('today');
 }
 
 /* ---------- События ---------- */
@@ -855,7 +986,15 @@ document.addEventListener('click', (e) => {
     case 'export': exportData(); break;
     case 'import': importData(); break;
     case 'reset': resetAll(); break;
+    case 'setup-sex': setupSex = v; haptic('light'); document.querySelectorAll('[data-action="setup-sex"]').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); break;
+    case 'setup-save': saveSetup(); break;
   }
+});
+
+document.addEventListener('input', (e) => {
+  if (!needsSetup) return;
+  if (e.target.id === 's-goal') e.target.dataset.touched = '1';
+  if (e.target.id === 's-height' || e.target.id === 's-weight') updateGoalHint();
 });
 
 document.addEventListener('keydown', (e) => {
@@ -871,10 +1010,18 @@ setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render()
 /* ---------- Старт ---------- */
 (async function init() {
   const all = await Store.loadAll();
+  const hasDays = Object.keys(all).some((k) => k.startsWith('d_'));
   if (all.profile) {
     try { profile = { ...DEFAULT_PROFILE, ...JSON.parse(all.profile) }; } catch (e) { /* битый профиль */ }
+  } else if (Store.loadFailed && !hasDays) {
+    // облако не ответило — не показываем экран настройки, чтобы случайно не затереть профиль
+    renderLoadError();
+    return;
+  } else if (!hasDays) {
+    needsSetup = true; // новый человек
+    document.body.classList.add('setup');
   } else {
-    saveProfile();
+    saveProfile(); // старые записи без профиля
   }
   for (const key of Object.keys(all)) {
     if (!key.startsWith('d_')) continue;

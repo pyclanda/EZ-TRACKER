@@ -331,6 +331,24 @@ details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 ul.tips { margin: 0; padding-left: 18px; }
 ul.tips li { margin: 6px 0; }
 
+/* ===== first launch ===== */
+body.setup .tabbar { display: none; }
+body.setup main { padding-bottom: 30px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seg .chip { padding: 13px 6px; font-size: 15px; }
+.field select {
+  width: 160px;
+  border: 0;
+  outline: none;
+  background: var(--soft);
+  color: var(--text);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 16px;
+  padding: 9px 12px;
+}
+.field select option { color: #111; }
+
 /* ===== tabbar ===== */
 .tabbar {
   position: fixed;
