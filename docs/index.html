@@ -11,6 +11,7 @@
   <div id="app">
     <main>
       <section id="tab-today" class="tab active"><div class="loading">Загружаю…</div></section>
+      <section id="tab-food" class="tab"></section>
       <section id="tab-progress" class="tab"></section>
       <section id="tab-workout" class="tab"></section>
       <section id="tab-more" class="tab"></section>
@@ -18,6 +19,7 @@
 
     <nav class="tabbar">
       <button data-tab="today" class="active"><span class="ic">🏠</span><span>Сегодня</span></button>
+      <button data-tab="food"><span class="ic">🍽</span><span>Еда</span></button>
       <button data-tab="progress"><span class="ic">📉</span><span>Прогресс</span></button>
       <button data-tab="workout"><span class="ic">💪</span><span>Тренировка</span></button>
       <button data-tab="more"><span class="ic">⚙️</span><span>Ещё</span></button>
@@ -25,6 +27,7 @@
   </div>
 
   <div id="toast"></div>
+  <script src="foods.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

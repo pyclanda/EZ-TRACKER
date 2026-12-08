@@ -218,6 +218,10 @@ let restLeft = 0;
 let restTimer = null;
 let needsSetup = false; // новый человек — показываем экран первого запуска
 let setupSex = null;
+let myFoods = []; // свои продукты: { n, k, p } на 100 г
+let foodMode = 'list'; // 'list' — из базы, 'manual' — своё блюдо
+let foodSel = null; // выбранный продукт
+let foodSugg = []; // текущие подсказки поиска
 
 function day(k) {
   if (!days[k]) days[k] = { w: null, water: 0, steps: null, wo: [] };
@@ -352,6 +356,38 @@ function weekDotsHTML() {
     <div class="week-legend"><span><b class="lg done">✓</b>сделано</span><span><b class="lg plan">💪</b>по плану</span><span><b class="lg missed">✕</b>пропуск</span><span><b class="lg rest">—</b>отдых</span></div>`;
 }
 
+function kcalCardHTML() {
+  const n = nutrition();
+  const t = foodTotals(todayKey());
+  const left = n.target - t.k;
+  const st = kcalState(t.k, n.target);
+  return `
+    <div class="card">
+      <div class="card-h"><span>🍽 Калории</span><span class="hint">${fmtInt(t.k)} / ${fmtInt(n.target)} ккал</span></div>
+      <div class="bar"><i class="${st}" style="width:${pct(t.k, n.target)}%"></i></div>
+      <div class="hint small" style="margin-top:6px">${t.k === 0 ? 'Пока ничего не записано.' : left >= 0 ? `Осталось ${fmtInt(left)} ккал · белок ${fmtInt(t.p)} из ~${n.protein} г` : `Перебор ${fmtInt(-left)} ккал. Не страшно — завтра ровнее.`}</div>
+      <button class="btn" data-goto="food">Записать еду</button>
+    </div>`;
+}
+
+function kcalBars() {
+  const target = nutrition().target;
+  const ws = [];
+  for (let i = 6; i >= 0; i--) ws.push(addDays(new Date(), -i));
+  const vals = ws.map((d) => foodTotals(keyOf(d)).k);
+  const filled = vals.filter((v) => v > 0);
+  const avg = filled.length ? filled.reduce((a, b) => a + b, 0) / filled.length : 0;
+  const max = Math.max(target * 1.3, ...vals);
+  return `<div class="bars kcal-bars">
+      <div class="target-line" style="bottom:${(target / max) * 64 + 18}px"></div>
+      ${ws.map((d, i) => {
+        const v = vals[i];
+        return `<div class="b" title="${fmtInt(v)} ккал"><div class="col"><i class="${kcalState(v, target)}" style="height:${Math.min(100, (v / max) * 100)}%"></i></div><div class="d">${WD[(d.getDay() + 6) % 7]}</div></div>`;
+      }).join('')}
+    </div>
+    <div class="hint small" style="margin-top:8px">${filled.length ? `В среднем ${fmtInt(avg)} ккал в день (по дням с записями). Линия — твоя норма.` : 'Записывай еду во вкладке «Еда», и здесь появится картина за неделю.'}</div>`;
+}
+
 /* ---------- Вкладка «Сегодня» ---------- */
 function renderToday() {
   const k = todayKey();
@@ -406,6 +442,8 @@ function renderToday() {
       ${diff !== null ? `<div class="delta ${diff <= 0 ? 'good' : 'bad'}">${signed(diff)} кг с прошлого взвешивания</div>` : ''}
       <button class="btn" data-action="w-save">${typeof d.w === 'number' ? 'Обновить вес' : 'Записать вес'}</button>
     </div>
+
+    ${kcalCardHTML()}
 
     <div class="card">
       <div class="card-h"><span>💧 Вода</span><span class="hint">${fmtInt(water)} / ${fmtInt(wg)} мл</span></div>
@@ -572,6 +610,11 @@ function renderProgress() {
     </div>
 
     <div class="card">
+      <div class="card-h"><span>🍽 Калории за 7 дней</span><span class="hint">норма ${fmtInt(nutrition().target)}</span></div>
+      ${kcalBars()}
+    </div>
+
+    <div class="card">
       <div class="card-h"><span>💧 Вода за 7 дней</span><span class="hint">цель ${fmtInt(profile.waterGoal)} мл</span></div>
       ${miniBars('water', profile.waterGoal, 'water', (v) => fmtInt(v) + ' мл')}
     </div>
@@ -707,6 +750,226 @@ function renderMore() {
   `;
 }
 
+/* ---------- Еда и калории ---------- */
+const normalize = (s) => String(s).toLowerCase().replace(/ё/g, 'е').trim();
+
+function foodTotals(k) {
+  const list = (days[k] && Array.isArray(days[k].food)) ? days[k].food : [];
+  return list.reduce((s, f) => ({ k: s.k + (f.k || 0), p: s.p + (f.p || 0) }), { k: 0, p: 0 });
+}
+
+function kcalState(eaten, target) {
+  if (eaten <= target) return 'good';
+  if (eaten <= target * 1.1) return 'steps'; // чуть больше — оранжевый
+  return 'bad';
+}
+
+function allProducts() {
+  const mine = myFoods.map((f) => ({ n: f.n, k: f.k, p: f.p, u: null, mine: true }));
+  const base = FOODS.map(([n, k, p, un, ug]) => ({ n, k, p, u: un ? [un, ug] : null }));
+  return [...mine, ...base];
+}
+
+function searchProducts(q) {
+  const nq = normalize(q);
+  if (!nq) return [];
+  const words = nq.split(/\s+/);
+  const hits = allProducts().filter((f) => { const n = normalize(f.n); return words.every((w) => n.includes(w)); });
+  hits.sort((a, b) => (normalize(b.n).startsWith(nq) - normalize(a.n).startsWith(nq)) || (b.mine ? 1 : 0) - (a.mine ? 1 : 0));
+  return hits.slice(0, 8);
+}
+
+function recentEntries() {
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < 14 && out.length < 8; i++) {
+    const d = days[keyOf(addDays(new Date(), -i))];
+    if (!d || !Array.isArray(d.food)) continue;
+    for (let j = d.food.length - 1; j >= 0 && out.length < 8; j--) {
+      const f = d.food[j];
+      const key = normalize(f.n) + '|' + (f.g || '') + '|' + f.k;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(f);
+    }
+  }
+  return out;
+}
+
+const entryLine = (f) => {
+  const parts = [];
+  if (f.g) parts.push(`${fmtInt(f.g)} г`);
+  if (typeof f.p === 'number' && f.p > 0) parts.push(`белок ${fmtInt(f.p)} г`);
+  return parts.join(' · ');
+};
+
+function suggHTML() {
+  const q = ($('#food-q') || {}).value || '';
+  foodSugg = searchProducts(q);
+  if (!q.trim()) return '';
+  if (!foodSugg.length) {
+    return `<div class="hint small" style="padding:8px 2px">Не нашёл «${escapeHTML(q)}». Добавь как своё блюдо — вкладка «Своё» выше.</div>`;
+  }
+  return foodSugg.map((f, i) => `
+    <button class="sugg" data-action="food-pick" data-v="${i}">
+      <span>${f.mine ? '⭐ ' : ''}${escapeHTML(f.n)}</span><span class="hint">${fmtInt(f.k)} ккал</span>
+    </button>`).join('');
+}
+
+function foodPreviewText() {
+  if (foodMode === 'list' && foodSel) {
+    const g = parseNum(($('#food-g') || {}).value);
+    if (!(g > 0)) return 'Введи граммы';
+    return `= ${fmtInt((foodSel.k * g) / 100)} ккал · белок ${fmtInt((foodSel.p * g) / 100)} г`;
+  }
+  if (foodMode === 'manual') {
+    const k = parseNum(($('#m-k') || {}).value);
+    const p = parseNum(($('#m-p') || {}).value);
+    const g = parseNum(($('#m-g') || {}).value);
+    if (!(k >= 0) || !(g > 0)) return 'Заполни калории и граммы';
+    return `= ${fmtInt((k * g) / 100)} ккал${p > 0 ? ` · белок ${fmtInt((p * g) / 100)} г` : ''}`;
+  }
+  return '';
+}
+
+function renderFood() {
+  const k = todayKey();
+  const d = day(k);
+  if (!Array.isArray(d.food)) d.food = [];
+  const n = nutrition();
+  const t = foodTotals(k);
+  const left = n.target - t.k;
+  const st = kcalState(t.k, n.target);
+  const recent = recentEntries();
+
+  let addBody;
+  if (foodMode === 'list') {
+    if (foodSel) {
+      const u = foodSel.u;
+      addBody = `
+        <div class="sel">
+          <div class="card-h" style="margin-bottom:6px"><span>${foodSel.mine ? '⭐ ' : ''}${escapeHTML(foodSel.n)}</span><span class="hint">${fmtInt(foodSel.k)} ккал / 100 г</span></div>
+          <div class="steps-row">
+            <input id="food-g" class="mid-input" inputmode="decimal" autocomplete="off" value="${u ? u[1] : 100}">
+            <span class="unit-l">г</span>
+          </div>
+          ${u ? `<div class="chips" style="margin-top:8px">${[1, 2, 3].map((c) => `<button class="chip" data-action="food-unit" data-v="${c}">${c} ${u[0]}</button>`).join('')}</div>` : ''}
+          <div id="food-preview" class="preview">${''}</div>
+          <div class="row2">
+            <button class="btn ghost" data-action="food-cancel">Назад</button>
+            <button class="btn" data-action="food-add">Добавить</button>
+          </div>
+        </div>`;
+    } else {
+      addBody = `
+        <input id="food-q" class="search" type="search" autocomplete="off" placeholder="🔍 Поиск: гречка, яйцо, банан…">
+        <div id="food-sugg"></div>
+        ${recent.length ? `<div class="hint small" style="margin:12px 0 6px">Недавние — нажми, чтобы добавить ещё раз:</div>
+          <div class="recent">${recent.map((f, i) => `<button class="chip" data-action="food-repeat" data-v="${i}">${escapeHTML(f.n)}${f.g ? ` ${fmtInt(f.g)} г` : ''} · ${fmtInt(f.k)}</button>`).join('')}</div>` : ''}
+        <div class="quick">
+          <input id="q-k" class="mid-input" inputmode="numeric" autocomplete="off" placeholder="или просто ккал">
+          <button class="btn small" data-action="food-quick">+ ккал</button>
+        </div>`;
+    }
+  } else {
+    addBody = `
+      <div class="field"><label for="m-name">Название</label><input id="m-name" autocomplete="off" placeholder="Мой плов" style="width:170px;text-align:left"></div>
+      <div class="field"><label for="m-k">Ккал на 100 г</label><input id="m-k" inputmode="decimal" autocomplete="off"></div>
+      <div class="field"><label for="m-p">Белок на 100 г <span class="hint">(если знаешь)</span></label><input id="m-p" inputmode="decimal" autocomplete="off"></div>
+      <div class="field"><label for="m-g">Сколько съел(а), г</label><input id="m-g" inputmode="decimal" autocomplete="off"></div>
+      <label class="check"><input id="m-save" type="checkbox" checked> Запомнить в «Мои продукты»</label>
+      <div id="food-preview" class="preview"></div>
+      <button class="btn" data-action="food-add-manual">Добавить</button>
+      ${myFoods.length ? `<div class="hint small" style="margin:14px 0 4px">Мои продукты (ищутся в поиске со ⭐):</div>
+        <div class="list">${myFoods.map((f, i) => `<div class="li"><span>⭐ ${escapeHTML(f.n)} <span class="hint">· ${fmtInt(f.k)} ккал/100 г</span></span><button class="x" data-action="food-mine-del" data-v="${i}" aria-label="Удалить">✕</button></div>`).join('')}</div>` : ''}
+      <div class="hint small" style="margin-top:10px">Калории своего блюда: сложи калории всех продуктов, раздели на вес готового блюда и умножь на 100.</div>`;
+  }
+
+  $('#tab-food').innerHTML = `
+    <div class="head"><h1>Еда</h1></div>
+
+    <div class="card">
+      <div class="kcal-row">
+        <div><div class="kcal">${fmtInt(t.k)}</div><div class="hint small">из ${fmtInt(n.target)} ккал</div></div>
+        <div class="right"><div class="kcal-left ${st}">${left >= 0 ? fmtInt(left) : '+' + fmtInt(-left)}</div><div class="hint small">${left >= 0 ? 'осталось' : 'перебор'}</div></div>
+      </div>
+      <div class="bar"><i class="${st}" style="width:${pct(t.k, n.target)}%"></i></div>
+      <div class="hint small" style="margin-top:8px">Белок: <b>${fmtInt(t.p)}</b> из ~${n.protein} г</div>
+    </div>
+
+    <div class="card">
+      <div class="seg" style="margin-bottom:12px">
+        <button class="chip ${foodMode === 'list' ? 'on' : ''}" data-action="food-mode" data-v="list">Из списка</button>
+        <button class="chip ${foodMode === 'manual' ? 'on' : ''}" data-action="food-mode" data-v="manual">Своё блюдо</button>
+      </div>
+      ${addBody}
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span>Сегодня съедено</span><span class="hint">${d.food.length ? fmtInt(t.k) + ' ккал' : ''}</span></div>
+      ${d.food.length ? `<div class="list">${d.food.map((f, i) => `
+        <div class="li">
+          <span>${escapeHTML(f.n)}${entryLine(f) ? `<br><span class="hint small">${entryLine(f)}</span>` : ''}</span>
+          <span class="li-r"><b>${fmtInt(f.k)}</b><button class="x" data-action="food-del" data-v="${i}" aria-label="Удалить">✕</button></span>
+        </div>`).join('')}</div>` : '<div class="empty" style="padding:12px">Пока пусто. Добавь первый приём пищи выше 👆</div>'}
+      <div class="hint small" style="margin-top:8px">Калории в базе примерные. Главное — записывать всё, включая масло, соусы и напитки.</div>
+    </div>
+  `;
+  const prev = $('#food-preview');
+  if (prev) prev.textContent = foodPreviewText();
+}
+
+function addFoodEntry(entry) {
+  const k = todayKey();
+  const d = day(k);
+  if (!Array.isArray(d.food)) d.food = [];
+  entry.n = String(entry.n || 'Еда').slice(0, 40);
+  // в облаке Telegram одна запись — максимум 4096 символов
+  if (JSON.stringify({ ...d, food: [...d.food, entry] }).length > 4000) {
+    haptic('error'); toast('За день слишком много записей — объедини несколько в одну'); return false;
+  }
+  d.food.push(entry);
+  saveDay(k);
+  haptic('success');
+  const n = nutrition();
+  const t = foodTotals(k);
+  toast(t.k > n.target ? `+${fmtInt(entry.k)} ккал. Норма на сегодня уже набрана` : `+${fmtInt(entry.k)} ккал · осталось ${fmtInt(n.target - t.k)}`);
+  return true;
+}
+
+function addFromList() {
+  const g = parseNum($('#food-g').value);
+  if (!(g > 0 && g <= 5000)) { haptic('error'); toast('Введи граммы'); return; }
+  const ok = addFoodEntry({ n: foodSel.n, g: Math.round(g), k: Math.round((foodSel.k * g) / 100), p: Math.round((foodSel.p * g) / 10) / 10 });
+  if (ok) { foodSel = null; render(); }
+}
+
+function addManual() {
+  const name = $('#m-name').value.trim();
+  const k = parseNum($('#m-k').value);
+  const p = parseNum($('#m-p').value);
+  const g = parseNum($('#m-g').value);
+  if (!name) { haptic('error'); toast('Напиши название'); return; }
+  if (!(k >= 0 && k <= 950)) { haptic('error'); toast('Калории на 100 г — число от 0 до 950'); return; }
+  if (!(g > 0 && g <= 5000)) { haptic('error'); toast('Сколько грамм съедено?'); return; }
+  const pp = p > 0 && p <= 100 ? p : null;
+  if ($('#m-save').checked) {
+    const idx = myFoods.findIndex((f) => normalize(f.n) === normalize(name));
+    const item = { n: name.slice(0, 40), k: Math.round(k), p: pp === null ? 0 : Math.round(pp * 10) / 10 };
+    if (idx >= 0) myFoods[idx] = item; else myFoods.unshift(item);
+    if (JSON.stringify(myFoods).length > 4000) { myFoods.pop(); toast('Список «Мои продукты» переполнен — удали что-нибудь'); }
+    Store.set('myfoods', JSON.stringify(myFoods));
+  }
+  const ok = addFoodEntry({ n: name, g: Math.round(g), k: Math.round((k * g) / 100), p: pp === null ? null : Math.round((pp * g) / 10) / 10 });
+  if (ok) { foodMode = 'list'; render(); }
+}
+
+function addQuick() {
+  const k = parseNum($('#q-k').value);
+  if (!(k > 0 && k <= 5000)) { haptic('error'); toast('Введи калории числом'); return; }
+  if (addFoodEntry({ n: 'Быстрая запись', g: null, k: Math.round(k), p: null })) render();
+}
+
 /* ---------- Экран первого запуска ---------- */
 function renderSetup() {
   const user = inTelegram && tg.initDataUnsafe && tg.initDataUnsafe.user;
@@ -809,6 +1072,7 @@ function renderLoadError() {
 function render() {
   if (needsSetup) { renderSetup(); return; }
   if (currentTab === 'today') renderToday();
+  else if (currentTab === 'food') renderFood();
   else if (currentTab === 'progress') renderProgress();
   else if (currentTab === 'workout') renderWorkout();
   else renderMore();
@@ -912,7 +1176,7 @@ async function copyText(text) {
 }
 
 async function exportData() {
-  const text = JSON.stringify({ app: 'weight-tracker', v: 1, profile, days });
+  const text = JSON.stringify({ app: 'weight-tracker', v: 2, profile, days, myFoods });
   if (await copyText(text)) { haptic('success'); toast('Копия в буфере обмена. Сохрани её в «Избранное» в Telegram'); }
   else {
     const box = $('#import-box');
@@ -929,6 +1193,7 @@ async function importData() {
   if (!(await confirmBox('Восстановить данные из копии? Записи за те же дни заменятся.'))) return;
   profile = { ...DEFAULT_PROFILE, ...data.profile };
   saveProfile();
+  if (Array.isArray(data.myFoods)) { myFoods = data.myFoods; Store.set('myfoods', JSON.stringify(myFoods)); }
   for (const k of Object.keys(data.days)) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
     days[k] = data.days[k];
@@ -943,6 +1208,8 @@ async function resetAll() {
   for (const k of Object.keys(days)) Store.remove('d_' + k);
   days = {};
   Store.remove('profile');
+  Store.remove('myfoods');
+  myFoods = [];
   profile = { ...DEFAULT_PROFILE, startDate: todayKey() };
   needsSetup = true;
   setupSex = null;
@@ -988,10 +1255,50 @@ document.addEventListener('click', (e) => {
     case 'reset': resetAll(); break;
     case 'setup-sex': setupSex = v; haptic('light'); document.querySelectorAll('[data-action="setup-sex"]').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); break;
     case 'setup-save': saveSetup(); break;
+    case 'food-mode': foodMode = v; foodSel = null; haptic('light'); render(); break;
+    case 'food-pick': {
+      foodSel = foodSugg[parseInt(v, 10)] || null;
+      haptic('light'); render();
+      const g = $('#food-g'); if (g) { g.focus(); g.select(); }
+      break;
+    }
+    case 'food-unit': {
+      const g = $('#food-g');
+      if (g && foodSel && foodSel.u) { g.value = foodSel.u[1] * parseInt(v, 10); $('#food-preview').textContent = foodPreviewText(); haptic('light'); }
+      break;
+    }
+    case 'food-cancel': foodSel = null; render(); break;
+    case 'food-add': addFromList(); break;
+    case 'food-add-manual': addManual(); break;
+    case 'food-quick': addQuick(); break;
+    case 'food-repeat': {
+      const f = recentEntries()[parseInt(v, 10)];
+      if (f && addFoodEntry({ n: f.n, g: f.g || null, k: f.k, p: typeof f.p === 'number' ? f.p : null })) render();
+      break;
+    }
+    case 'food-del': {
+      const d = day(todayKey());
+      const i = parseInt(v, 10);
+      if (Array.isArray(d.food) && d.food[i]) { d.food.splice(i, 1); saveDay(todayKey()); haptic('light'); render(); }
+      break;
+    }
+    case 'food-mine-del': {
+      const i = parseInt(v, 10);
+      if (myFoods[i]) {
+        confirmBox(`Удалить «${myFoods[i].n}» из своих продуктов?`).then((ok) => {
+          if (!ok) return;
+          myFoods.splice(i, 1); Store.set('myfoods', JSON.stringify(myFoods)); render();
+        });
+      }
+      break;
+    }
   }
 });
 
 document.addEventListener('input', (e) => {
+  const id = e.target.id;
+  if (id === 'food-q') { const box = $('#food-sugg'); if (box) box.innerHTML = suggHTML(); return; }
+  if (['food-g', 'm-k', 'm-p', 'm-g'].includes(id)) { const p = $('#food-preview'); if (p) p.textContent = foodPreviewText(); return; }
   if (!needsSetup) return;
   if (e.target.id === 's-goal') e.target.dataset.touched = '1';
   if (e.target.id === 's-height' || e.target.id === 's-weight') updateGoalHint();
@@ -1001,6 +1308,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'w-input') { e.target.blur(); saveWeight(); }
   if (e.target.id === 'steps-input') { e.target.blur(); saveSteps(); }
+  if (e.target.id === 'food-g') { e.target.blur(); addFromList(); }
+  if (e.target.id === 'q-k') { e.target.blur(); addQuick(); }
+  if (e.target.id === 'food-q' && foodSugg.length === 1) { e.target.blur(); foodSel = foodSugg[0]; render(); }
 });
 
 // если приложение висело открытым и наступил новый день — перерисовать
@@ -1022,6 +1332,9 @@ setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render()
     document.body.classList.add('setup');
   } else {
     saveProfile(); // старые записи без профиля
+  }
+  if (all.myfoods) {
+    try { const mf = JSON.parse(all.myfoods); if (Array.isArray(mf)) myFoods = mf; } catch (e) { /* битый список */ }
   }
   for (const key of Object.keys(all)) {
     if (!key.startsWith('d_')) continue;
